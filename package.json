@@ -1,0 +1,34 @@
+{
+  "name": "@innovate/help-tour",
+  "version": "0.1.0",
+  "description": "Info tips, a tabbed Help page and a guided tour, driven by one config. No framework needed.",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./theme.css": "./dist/theme.css"
+  },
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json && cp src/theme.css dist/theme.css && node scripts/check-size.mjs",
+    "prepare": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/user-event": "^14.6.1",
+    "jsdom": "^27.4.0",
+    "typescript": "~5.8.3",
+    "vite": "^7.1.2",
+    "vitest": "^4.0.10"
+  }
+}
