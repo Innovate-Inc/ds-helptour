@@ -11,6 +11,7 @@ export const createAnchors = <Id extends string>(): Anchors<Id> => {
     register(id, element) {
       elements.set(id, element)
       return () => {
+        // A newer element may hold the id by now. Leave it registered.
         if (elements.get(id) === element) elements.delete(id)
       }
     },

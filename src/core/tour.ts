@@ -50,7 +50,9 @@ export interface Tour<Id extends string, Topic> {
   stop: () => void
   /** Measures the lit area again, e.g. after a resize. */
   refresh: () => void
+  /** The current step, or null when the tour isn't running. */
   getState: () => TourState<Id, Topic> | null
+  /** Calls the listener on every state change. Returns a function that unsubscribes it. */
   subscribe: (listener: () => void) => () => void
 }
 
@@ -61,7 +63,8 @@ const isShown = (element: Element | null | undefined): element is HTMLElement =>
 const inScreenOrder = (a: HTMLElement, b: HTMLElement) =>
   a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
 
-export const createTour = <Id extends string, Topic>(
+/** Builds a tour over the config's steps. It tracks state and tells subscribers, but draws nothing. */
+export const createTour =<Id extends string, Topic>(
   config: TourStepConfig<Id, Topic>[],
   anchors: Anchors<Id>,
 ): Tour<Id, Topic> => {
@@ -90,18 +93,18 @@ export const createTour = <Id extends string, Topic>(
       return isShown(area) ? [{ card: step.card, pulse: step.pulse, anchor: null, highlight: area, place: 'center' }] : []
     }
     const topics = Array.isArray(step.topic) ? step.topic : [step.topic]
-    return topics
-      .flatMap((topic) => {
-        const anchor = anchors.get(topic)
-        return isShown(anchor) ? [{ topic, anchor }] : []
-      })
-      .sort((a, b) => inScreenOrder(a.anchor, b.anchor))
-      .map(({ topic, anchor }) => ({
-        topic,
-        anchor,
-        highlight: (step.highlight && anchor.closest<HTMLElement>(step.highlight)) || anchor.parentElement || anchor,
-        place: step.place ?? 'tip',
-      }))
+    const shown: { topic: Id; anchor: HTMLElement }[] = []
+    for (const topic of topics) {
+      const anchor = anchors.get(topic)
+      if (isShown(anchor)) shown.push({ topic, anchor })
+    }
+    shown.sort((a, b) => inScreenOrder(a.anchor, b.anchor))
+
+    return shown.map(({ topic, anchor }) => {
+      const match = step.highlight ? anchor.closest<HTMLElement>(step.highlight) : null
+      const highlight = match ?? anchor.parentElement ?? anchor
+      return { topic, anchor, highlight, place: step.place ?? 'tip' }
+    })
   }
 
   const stop = () => {
@@ -130,7 +133,9 @@ export const createTour = <Id extends string, Topic>(
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener)
-      return () => void listeners.delete(listener)
+      return () => {
+        listeners.delete(listener)
+      }
     },
   }
 }

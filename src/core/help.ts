@@ -16,6 +16,7 @@ export interface TourCard<Id extends string> {
 /** The app's router. Help links go through it, so they move without a page load. */
 export type HelpNavigate = (href: string, options: { replace: boolean }) => void
 
+/** Button and screen-reader text, so an app can translate it. */
 export interface HelpLabels {
   more: string
   back: string
@@ -75,7 +76,7 @@ let instances = 0
 const isPlainClick = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 
-const stop = (event: Event) => event.stopPropagation()
+const stopEvent = (event: Event) => event.stopPropagation()
 
 const button = (className: string, text: string, onClick: (event: MouseEvent) => void) => {
   const element = document.createElement('button')
@@ -123,17 +124,23 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
 
   // --- Help page ---
 
+  // What each page last showed. A new section on the same tab reuses the panel instead of rebuilding it.
   const rendered = new WeakMap<HTMLElement, { tab: string; target: string; panel: HTMLElement }>()
   let dialog: HTMLDialogElement | undefined
 
   /** Moves a page to a tab and section: through the app's router when it has one, else in place. */
   const go = (page: HTMLElement, tab: string, section?: string) => {
-    if (navigate && getHref && !dialog?.contains(page)) return navigate(getHref(tab, section), { replace: true })
+    // The Help panel never uses the router. It changes in place.
+    if (navigate && getHref && !dialog?.contains(page)) {
+      navigate(getHref(tab, section), { replace: true })
+      return
+    }
     page.dataset.helpPage = tab
     page.dataset.helpTarget = section ?? ''
     renderPage(page)
   }
 
+  /** Builds a page's tab bar and the panel for one tab. Returns the panel. */
   const buildPage = (page: HTMLElement, tab: HelpTab<Id>) => {
     const nav = document.createElement('nav')
     nav.className = 'help-page-tabs'
@@ -269,17 +276,22 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
 
     if (more && resolve(more)) {
       const url = href(more)
-      const link = url ? Object.assign(document.createElement('a'), { href: url }) : document.createElement('button')
+      const link = document.createElement(url ? 'a' : 'button')
+      if (url) link.setAttribute('href', url)
       link.className = 'more'
       link.textContent = labels.more
       link.onclick = (event) => {
         tour.stop()
         hide()
-        // With a URL and no router, or a modified click, the browser follows the link.
-        if (url && !(navigate && isPlainClick(event))) return
-        event.preventDefault()
-        if (url) navigate!(url, { replace: false })
-        else open(more)
+        if (!url) {
+          open(more)
+          return
+        }
+        // A plain click goes through the app's router. Any other click lets the browser follow the link.
+        if (navigate && isPlainClick(event)) {
+          event.preventDefault()
+          navigate(url, { replace: false })
+        }
       }
       parts.push(link)
     }
@@ -313,7 +325,10 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
   }
 
   const toggleTip = (id: Id, tipButton: HTMLElement) => {
-    if (isOpen && owner === tipButton) return hide()
+    if (isOpen && owner === tipButton) {
+      hide()
+      return
+    }
     show(topics[id], id, tipButton, () => placeBox(popover!, tipButton.getBoundingClientRect(), 'below'))
   }
 
@@ -325,7 +340,8 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     if (!state) {
       if (focusBefore && isOpen) focusBefore.focus()
       focusBefore = null
-      return hide()
+      hide()
+      return
     }
     const step = state.steps[state.index]
     const content = step.topic ? topics[step.topic] : step.card!
@@ -339,22 +355,24 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
 
   // The overlay mounts on the first start, so creating help at import time never touches the DOM.
   let overlayMounted = false
-  const start = tour.start
-  tour.start = () => {
-    if (!overlayMounted) mountTourOverlay(tour)
-    overlayMounted = true
+  const startTour = () => {
+    if (!overlayMounted) {
+      mountTourOverlay(tour)
+      overlayMounted = true
+    }
     const active = document.activeElement as HTMLElement | null
-    start()
+    tour.start()
     if (tour.getState()) focusBefore ??= active
   }
 
   // --- Markers ---
 
+  /** Adds the (i) button to an empty tip marker and records the marker as the topic's anchor. */
   const fillTip = (marker: HTMLElement) => {
     const id = marker.dataset.helpTip!
     if (!isTopic(id) || marker.childElementCount) return
     const tip = button('help-tip', '', (event) => {
-      stop(event)
+      stopEvent(event)
       toggleTip(id, tip)
     })
     tip.innerHTML = ICON
@@ -362,14 +380,15 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     tip.setAttribute('aria-haspopup', 'dialog')
     tip.setAttribute('aria-expanded', 'false')
     // Keeps the tip's events from reaching a control it sits in, such as a sortable table header.
-    tip.addEventListener('mousedown', stop)
-    tip.addEventListener('keydown', stop)
+    tip.addEventListener('mousedown', stopEvent)
+    tip.addEventListener('keydown', stopEvent)
     marker.append(tip)
     anchors.register(id, marker)
   }
 
   const handle = (element: HTMLElement) => {
     if (element.dataset.helpTip !== undefined) fillTip(element)
+    // A page marker that already has content this code didn't render is left alone.
     else if (rendered.has(element) || !element.childElementCount) renderPage(element)
   }
 
@@ -381,7 +400,7 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
   const attach = (root: HTMLElement = document.body, attachOptions: AttachOptions = {}) => {
     navigate = attachOptions.navigate
     const onClick = (event: MouseEvent) => {
-      if ((event.target as Element).closest('[data-help-tour]')) tour.start()
+      if ((event.target as Element).closest('[data-help-tour]')) startTour()
     }
     const observer = new MutationObserver((records) => {
       for (const record of records) {
@@ -406,5 +425,5 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     }
   }
 
-  return { topics, anchors, tour, attach, href, open, renderPage }
+  return { topics, anchors, tour: { ...tour, start: startTour }, attach, href, open, renderPage }
 }

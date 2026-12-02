@@ -14,6 +14,7 @@ export const mountTourOverlay = <Id extends string, Topic>(tour: Tour<Id, Topic>
   overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--help-tour-z,1299)'
   const spot = document.createElement('div')
   spot.className = 'help-tour-spot'
+  // The spot stays clear. Its huge shadow dims the rest of the page.
   spot.style.cssText =
     'position:absolute;border-radius:var(--help-tour-radius,8px);box-shadow:0 0 0 100vmax var(--help-tour-dim,rgb(0 0 0 / 55%))'
   overlay.append(spot)

@@ -15,17 +15,22 @@ export interface HelpTopic<Id extends string = string> {
 /** One piece of Help page content. A plain string is a paragraph. */
 export type Block<Id extends string = string> =
   | string
+  // A topic's section: its title, summary and body.
   | { topic: Id }
+  // A wrapper section. `section` is its heading text, not an id.
   | { section?: string; id?: string; className?: string; body: Block<Id>[] }
+  // A heading that starts a group of sections.
   | { group: string }
   | { heading: string }
   | { list: string[] }
   | { steps: { title: string; body: string; tip?: string }[] }
   | { terms: [term: string, definition: string][] }
   | { callout: string }
+  // A question that opens to show its answer.
   | { question: string; id?: string; answer: Block<Id>[] }
   | { html: string }
 
+/** One tab of the Help page. Its `id` is the value `data-help-page` and `getHref` use. */
 export interface HelpTab<Id extends string = string> {
   id: string
   title: string
@@ -49,7 +54,8 @@ const section = (title: string | undefined, id: string | undefined, children: No
   return element
 }
 
-export const renderBlocks = <Id extends string>(
+/** Turns Help content blocks into DOM nodes. `sectionId` gives each topic's section its element id. */
+export const renderBlocks =<Id extends string>(
   blocks: Block<Id>[],
   topics: Record<Id, HelpTopic<Id>>,
   sectionId: (id: Id) => string,
