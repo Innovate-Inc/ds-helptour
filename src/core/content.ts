@@ -8,7 +8,7 @@ export interface InfoTopic {
 export type Block =
   | string
   | { infoTopic: string }
-  | { title?: string; id?: string; className?: string; content: Block[] }
+  | { title?: string; id?: string; content: Block[] }
   | { heading: string }
   | { subheading: string }
   | { list: string[] }
@@ -51,11 +51,7 @@ export const renderBlocks = (
       if (!topic) return document.createDocumentFragment()
       return section(topic.title, sectionId(block.infoTopic), renderBlocks(topic.helpContent ?? [], infoTopics, sectionId))
     }
-    if ('content' in block) {
-      const element = section(block.title, block.id, renderBlocks(block.content, infoTopics, sectionId))
-      if (block.className) element.classList.add(...block.className.split(' '))
-      return element
-    }
+    if ('content' in block) return section(block.title, block.id, renderBlocks(block.content, infoTopics, sectionId))
     if ('heading' in block) return el('h3', 'help-heading', block.heading)
     if ('subheading' in block) return el('h4', undefined, block.subheading)
     if ('list' in block) {
