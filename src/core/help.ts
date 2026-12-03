@@ -1,15 +1,10 @@
 import { type Block, type HelpTab, type InfoTopic, renderBlocks, showSection } from './content'
 import { mountTourOverlay } from './overlay'
-import { createTour, type Tour, type TourStepConfig } from './tour'
+import { lockScroll } from './scroll-lock'
+import { createTour, type Tour, type TourStep, type TourStepConfig } from './tour'
 
-// ============================================================================
-// Types
-// ============================================================================
-
-/** The app's router. Help links go through it, so they move without a page load. */
 export type HelpNavigate = (href: string, options: { replace: boolean }) => void
 
-/** Button and screen-reader text, so an app can translate it. */
 export interface HelpLabels {
   more: string
   back: string
@@ -21,11 +16,8 @@ export interface HelpLabels {
 
 export interface HelpOptions {
   infoTopics: Record<string, InfoTopic>
-  /** The Help page's tabs, in order. An info topic's section lives on the tab that lists it. */
   tabs?: HelpTab[]
-  /** The tour's steps, in order. A step whose tip or area isn't on screen is skipped. */
   tour?: TourStepConfig[]
-  /** The URL of a Help tab and a section on it. Without it, "More in Help" opens the Help panel. */
   helpUrl?: (tab: string, section?: string) => string
   labels?: Partial<HelpLabels>
 }
@@ -36,25 +28,13 @@ export interface AttachOptions {
 
 export interface Help {
   infoTopics: Record<string, InfoTopic>
-  /** The element each info tip sits on, by key. The tour finds its steps here. */
   infoTips: Map<string, HTMLElement>
   tour: Tour
-  /**
-   * Fills the `data-help-tip` and `data-help-page` markers under `root`, now and as they appear,
-   * and starts the tour from any `data-help-tour` element. Returns a function that stops it.
-   */
   attach: (root?: HTMLElement, options?: AttachOptions) => () => void
-  /** The URL of an info topic's Help section. Undefined without `helpUrl`, or for one on no tab. */
   urlFor: (infoTopic: string) => string | undefined
-  /** Opens the Help panel at an info topic's section, or at the first tab. */
   openPanel: (infoTopic?: string) => void
-  /** Renders the Help page into an element, at its `data-help-page` tab and `data-help-section` section. */
   renderPage: (page: HTMLElement) => void
 }
-
-// ============================================================================
-// Defaults and small helpers
-// ============================================================================
 
 const LABELS: HelpLabels = {
   more: 'More in Help →',
@@ -65,7 +45,6 @@ const LABELS: HelpLabels = {
   tabs: 'Help tabs',
 }
 
-// Material's "info outlined" icon.
 const ICON =
   '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8"/></svg>'
 
@@ -85,26 +64,16 @@ const button = (className: string, html: string, onClick: (event: MouseEvent) =>
   return element
 }
 
-/** Config text with its tags removed, for attributes like aria-label. */
 const plainText = (html: string) => {
   const template = document.createElement('template')
   template.innerHTML = html
   return template.content.textContent ?? ''
 }
 
-// ============================================================================
-// Popover placement
-// ============================================================================
-
-// Space kept between the popover and the edge of the viewport, in px.
 const MARGIN = 8
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
 
-/**
- * Places a fixed-position box under a rect with their left edges lined up, or centered on it.
- * Flips the box above the rect when there's no room below, adds `offset`, and keeps it inside the viewport.
- */
 const placeBox = (
   box: HTMLElement,
   rect: DOMRect,
@@ -127,12 +96,7 @@ const placeBox = (
   box.style.left = `${clamp(left, MARGIN, innerWidth - width - MARGIN)}px`
 }
 
-/** Ties the app's info tips, Help page and tour together, from one config. */
 export const createHelp = (options: HelpOptions): Help => {
-  // ==========================================================================
-  // Setup: config, and where each info topic lives in Help
-  // ==========================================================================
-
   const { infoTopics, tabs = [], helpUrl } = options
   const labels = { ...LABELS, ...options.labels }
   const titleId = `help-tip-title-${++instances}`
@@ -140,10 +104,9 @@ export const createHelp = (options: HelpOptions): Help => {
   const tour = createTour(options.tour ?? [], infoTips)
   let navigate: HelpNavigate | undefined
 
-  const sectionId = (id: string) => infoTopics[id].sectionId ?? id
+  const sectionId = (id: string) => infoTopics[id].helpSectionId ?? id
   const isInfoTopic = (id: string) => Object.hasOwn(infoTopics, id)
 
-  // The tab each info topic's section sits on.
   const tabOf = new Map<string, string>()
   const index = (tab: string, blocks: Block[]) => {
     for (const block of blocks) {
@@ -154,7 +117,6 @@ export const createHelp = (options: HelpOptions): Help => {
   }
   tabs.forEach(({ id, content }) => index(id, content))
 
-  /** Where a link goes: an info topic's tab and section, or a tab. Null for an info topic on no tab. */
   const resolve = (target: string): { tab: string; section?: string } | null => {
     if (!isInfoTopic(target)) return { tab: target }
     const tab = tabOf.get(target)
@@ -166,17 +128,11 @@ export const createHelp = (options: HelpOptions): Help => {
     return to && helpUrl ? helpUrl(to.tab, to.section) : undefined
   }
 
-  // ==========================================================================
-  // Help page and Help panel
-  // ==========================================================================
-
-  // What each page last showed. A new section on the same tab reuses the panel instead of rebuilding it.
   const rendered = new WeakMap<HTMLElement, { tab: string; target: string; panel: HTMLElement }>()
   let dialog: HTMLDialogElement | undefined
+  let unlockScroll = () => {}
 
-  /** Moves a page to a tab and section: through the app's router when it has one, else in place. */
   const go = (page: HTMLElement, tab: string, section?: string) => {
-    // The Help panel never uses the router. It changes in place.
     if (navigate && helpUrl && !dialog?.contains(page)) {
       navigate(helpUrl(tab, section), { replace: true })
       return
@@ -186,7 +142,6 @@ export const createHelp = (options: HelpOptions): Help => {
     renderPage(page)
   }
 
-  /** Builds a page's tab bar and the panel for one tab. Returns the panel. */
   const buildPage = (page: HTMLElement, tab: HelpTab) => {
     const nav = document.createElement('nav')
     nav.className = 'help-page-tabs'
@@ -203,7 +158,6 @@ export const createHelp = (options: HelpOptions): Help => {
     heading.innerHTML = tab.title
     panel.append(heading, ...renderBlocks(tab.content, infoTopics, sectionId))
 
-    // Links inside the copy name an info topic key or a tab id: <a data-help-link="key">.
     for (const link of panel.querySelectorAll<HTMLAnchorElement>('a[data-help-link]')) {
       const to = resolve(link.dataset.helpLink!)
       if (to && helpUrl) link.href = helpUrl(to.tab, to.section)
@@ -241,26 +195,24 @@ export const createHelp = (options: HelpOptions): Help => {
       const close = button('help-panel-close', '×', () => dialog!.close())
       close.setAttribute('aria-label', labels.close)
       dialog.append(close, document.createElement('div'))
-      // A click on the backdrop lands on the dialog itself.
       dialog.addEventListener('click', (event) => {
         if (event.target === dialog) dialog.close()
       })
+      dialog.addEventListener('close', () => unlockScroll())
       document.body.append(dialog)
     }
     const page = dialog.lastElementChild as HTMLElement
     page.dataset.helpPage = to?.tab ?? ''
     page.dataset.helpSection = to?.section ?? ''
-    if (!dialog.open) dialog.showModal()
+    if (!dialog.open) {
+      unlockScroll = lockScroll()
+      dialog.showModal()
+    }
     renderPage(page)
   }
 
-  // ==========================================================================
-  // Tip popover: one, shared by every tip and tour step, so two never overlap
-  // ==========================================================================
-
   let popover: HTMLElement | undefined
   let isOpen = false
-  // The tip button the popover belongs to.
   let owner: HTMLElement | undefined
   let reposition = () => {}
 
@@ -270,7 +222,6 @@ export const createHelp = (options: HelpOptions): Help => {
     owner?.setAttribute('aria-expanded', 'true')
   }
 
-  // Outside clicks and Esc close a tip. The tour's overlay handles both while it runs.
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as Node
     if (!tour.getState() && !popover!.contains(target) && !owner?.contains(target)) hide()
@@ -294,9 +245,9 @@ export const createHelp = (options: HelpOptions): Help => {
     window.removeEventListener('resize', onMove)
   }
 
-  /** Fills the popover, shows it beside a rect, and moves focus into it. */
   const show = (
-    content: { title: string; summary: string },
+    heading: string,
+    text: string,
     more: string | undefined,
     tipButton: HTMLElement | undefined,
     place: () => void,
@@ -316,11 +267,11 @@ export const createHelp = (options: HelpOptions): Help => {
     const title = document.createElement('h3')
     title.className = 'title'
     title.id = titleId
-    title.innerHTML = content.title
-    const summary = document.createElement('div')
-    summary.className = 'summary'
-    summary.innerHTML = content.summary
-    const parts: Node[] = [title, summary]
+    title.innerHTML = heading
+    const body = document.createElement('div')
+    body.className = 'summary'
+    body.innerHTML = text
+    const parts: Node[] = [title, body]
 
     if (more && resolve(more)) {
       const url = urlFor(more)
@@ -335,7 +286,6 @@ export const createHelp = (options: HelpOptions): Help => {
           openPanel(more)
           return
         }
-        // A plain click goes through the app's router. Any other click lets the browser follow the link.
         if (navigate && isPlainClick(event)) {
           event.preventDefault()
           navigate(url, { replace: false })
@@ -377,41 +327,42 @@ export const createHelp = (options: HelpOptions): Help => {
       hide()
       return
     }
-    show(infoTopics[id], id, tipButton, () => placeBox(popover!, tipButton.getBoundingClientRect(), 'below'))
+    show(infoTopics[id].title, infoTopics[id].tip, id, tipButton, () => placeBox(popover!, tipButton.getBoundingClientRect(), 'below'))
   }
 
-  // ==========================================================================
-  // Tour: shows each step in the popover
-  // ==========================================================================
-
-  // Where focus goes back to when the tour ends, e.g. the button that started it.
   let focusBefore: HTMLElement | null = null
+  let shownStep: TourStep | null = null
 
   tour.subscribe(() => {
     const state = tour.getState()
     if (!state) {
       if (focusBefore && isOpen) focusBefore.focus()
       focusBefore = null
+      shownStep = null
       hide()
       return
     }
     const step = state.steps[state.index]
-    const content = step.infoTip ? infoTopics[step.infoTip] : step.card!
+    if (step === shownStep) {
+      reposition()
+      return
+    }
+    shownStep = step
+    const topic = step.infoTopic ? infoTopics[step.infoTopic] : undefined
+    const [heading, text] = topic ? [topic.title, topic.tip] : [step.card!.title, step.card!.summary]
     const tipButton = step.tipElement?.querySelector<HTMLElement>('.help-tip') ?? undefined
-    const rect = step.popover === 'at-tip' ? step.tipElement!.getBoundingClientRect() : state.rect
-    // The larger gap clears the spotlight's padding.
+    const anchor = step.popoverLocation === 'at-tip' ? step.tipElement! : step.spotlight
     const place = () =>
       placeBox(
         popover!,
-        rect,
-        step.popover === 'center' ? 'center' : 'below',
-        step.popover === 'below-spotlight' ? 12 : 4,
+        anchor.getBoundingClientRect(),
+        step.popoverLocation === 'center' ? 'center' : 'below',
+        step.popoverLocation === 'below-spotlight' ? 12 : 4,
         step.offset,
       )
-    show(content, step.infoTip ?? step.card?.moreInHelp, tipButton, place, { index: state.index, count: state.steps.length })
+    show(heading, text, step.infoTopic ?? step.card?.moreInHelp, tipButton, place, { index: state.index, count: state.steps.length })
   })
 
-  // The overlay mounts on the first start, so creating help at import time never touches the DOM.
   let overlayMounted = false
   const startTour = () => {
     if (!overlayMounted) {
@@ -423,13 +374,8 @@ export const createHelp = (options: HelpOptions): Help => {
     if (tour.getState()) focusBefore ??= active
   }
 
-  // ==========================================================================
-  // Markers and attach: fill data-help-* elements as they appear
-  // ==========================================================================
-
-  /** Adds the (i) button to an empty tip marker and records the marker in `infoTips`. */
   const fillTip = (marker: HTMLElement) => {
-    const id = marker.dataset.helpTip!
+    const id = marker.dataset.infoTopic!
     if (!isInfoTopic(id) || marker.childElementCount) return
     const tip = button('help-tip', ICON, (event) => {
       stopEvent(event)
@@ -438,7 +384,6 @@ export const createHelp = (options: HelpOptions): Help => {
     tip.setAttribute('aria-label', `About ${plainText(infoTopics[id].title)}`)
     tip.setAttribute('aria-haspopup', 'dialog')
     tip.setAttribute('aria-expanded', 'false')
-    // Keeps the tip's events from reaching a control it sits in, such as a sortable table header.
     tip.addEventListener('mousedown', stopEvent)
     tip.addEventListener('keydown', stopEvent)
     marker.append(tip)
@@ -446,14 +391,13 @@ export const createHelp = (options: HelpOptions): Help => {
   }
 
   const handle = (element: HTMLElement) => {
-    if (element.dataset.helpTip !== undefined) fillTip(element)
-    // A page marker that already has content this code didn't render is left alone.
+    if (element.dataset.infoTopic !== undefined) fillTip(element)
     else if (rendered.has(element) || !element.childElementCount) renderPage(element)
   }
 
   const scan = (node: HTMLElement) => {
-    if (node.matches('[data-help-tip],[data-help-page]')) handle(node)
-    node.querySelectorAll<HTMLElement>('[data-help-tip],[data-help-page]').forEach(handle)
+    if (node.matches('[data-info-topic],[data-help-page]')) handle(node)
+    node.querySelectorAll<HTMLElement>('[data-info-topic],[data-help-page]').forEach(handle)
   }
 
   const attach = (root: HTMLElement = document.body, attachOptions: AttachOptions = {}) => {
@@ -466,7 +410,6 @@ export const createHelp = (options: HelpOptions): Help => {
         if (record.type === 'attributes') handle(record.target as HTMLElement)
         else record.addedNodes.forEach((node) => node instanceof HTMLElement && scan(node))
       }
-      // The tip it belongs to went away, e.g. its view was swapped out.
       if (owner && !owner.isConnected && !tour.getState()) hide()
     })
     scan(root)

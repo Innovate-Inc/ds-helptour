@@ -1,10 +1,10 @@
 import { createHelp } from '../core/help'
 
 const infoTopics = {
-  query: { title: 'Query', summary: 'Pick a center.' },
-  left: { title: 'Left view', summary: 'One view.' },
-  right: { title: 'Right view', summary: 'Another view.' },
-  hidden: { title: 'Hidden', summary: 'Not on screen.' },
+  query: { title: 'Query', tip: 'Pick a center.' },
+  left: { title: 'Left view', tip: 'One view.' },
+  right: { title: 'Right view', tip: 'Another view.' },
+  hidden: { title: 'Hidden', tip: 'Not on screen.' },
 }
 
 const setup = () => {
@@ -18,10 +18,11 @@ const setup = () => {
   const help = createHelp({
     infoTopics,
     tour: [
-      { infoTip: 'query', spotlight: '.panel' },
-      { infoTip: 'hidden' },
-      { infoTip: ['right', 'left'], spotlight: '.pane' },
-      { card: { title: 'More views', summary: 'Use the menu.' }, spotlight: '.workspace', pulse: '.picker' },
+      { infoTopic: 'query', spotlightSelector: '.panel' },
+      { infoTopic: 'hidden' },
+      { infoTopic: 'right', spotlightSelector: '.pane' },
+      { infoTopic: 'left', spotlightSelector: '.pane' },
+      { card: { title: 'More views', summary: 'Use the menu.' }, spotlightSelector: '.workspace', pulseSelector: '.picker' },
     ],
   })
   for (const id of Object.keys(infoTopics)) {
@@ -31,12 +32,12 @@ const setup = () => {
 }
 
 describe('tour', () => {
-  it('skips tips that are not on screen and runs a tip list in screen order', () => {
+  it('skips tips that are not on screen and keeps array order over page order', () => {
     const { tour } = setup()
     tour.start()
 
     const steps = tour.getState()!.steps
-    expect(steps.map((step) => step.infoTip ?? step.card?.title)).toEqual(['query', 'left', 'right', 'More views'])
+    expect(steps.map((step) => step.infoTopic ?? step.card?.title)).toEqual(['query', 'right', 'left', 'More views'])
     expect(steps[0].spotlight).toBe(document.querySelector('.panel'))
   })
 

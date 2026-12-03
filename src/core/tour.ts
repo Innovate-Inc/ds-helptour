@@ -1,100 +1,144 @@
-/** A tour step with no tip of its own. */
 export interface TourCard {
   title: string
   summary: string
-  /** The info topic key whose Help section its "More in Help" opens. */
   moreInHelp?: string
 }
 
-/** Where a step's popover opens: at its tip, below the spotlight, or centered on the spotlight. */
 export type TourPopover = 'at-tip' | 'below-spotlight' | 'center'
 
-/** One entry in a tour's config. */
 export type TourStepConfig = (
   | {
-      /** The tip to open. With a list, one step for each tip on screen, in screen order. */
-      infoTip: string | string[]
-      /** A CSS selector matched from the tip outward (`closest`) for the area to light up. Defaults to the tip's parent. */
-      spotlight?: string
-      /** `below-spotlight` opens the popover under the spotlight, so it doesn't cover it. Defaults to `at-tip`. */
-      popover?: 'at-tip' | 'below-spotlight'
+      infoTopic: string
+      spotlightSelector?: string
+      popoverLocation?: 'at-tip' | 'below-spotlight'
     }
   | {
-      /** A card with no tip, centered on the first element that matches `spotlight`. */
       card: TourCard
-      spotlight: string
-      /** A CSS selector for the controls the card talks about; they pulse while it shows. */
-      pulse?: string
+      spotlightSelector: string
     }
 ) & {
-  /**
-   * `[x, y]` in px, added after the popover is placed. It still stays on screen.
-   * A fixed nudge can be wrong at other screen sizes, so check narrow and wide screens.
-   */
+  pulseSelector?: string
   offset?: [number, number]
 }
 
 export interface TourStep {
-  /** Set for a tip step. */
-  infoTip?: string
-  /** Set for a card step, which has no tip. */
+  infoTopic?: string
   card?: TourCard
-  pulse?: string
+  pulseSelector?: string
   offset?: [number, number]
-  /** The element the tip sits on. Null for a card. */
   tipElement: HTMLElement | null
-  /** The area the overlay leaves lit. */
   spotlight: HTMLElement
-  popover: TourPopover
+  popoverLocation: TourPopover
 }
 
 export interface TourState {
   steps: TourStep[]
   index: number
-  /** Where `spotlight` sits on screen for the current step. */
   rect: DOMRect
+  scrolling: boolean
 }
 
 export interface Tour {
-  /** Starts over the steps that are on screen now, skipping the rest. Does nothing if none are. */
   start: () => void
-  /** Moves one step on. Moving past the last step ends the tour. */
   next: () => void
   back: () => void
   stop: () => void
-  /** Measures the spotlight again, e.g. after a resize. */
   refresh: () => void
-  /** The current step, or null when the tour isn't running. */
   getState: () => TourState | null
-  /** Calls the listener on every state change. Returns a function that unsubscribes it. */
   subscribe: (listener: () => void) => () => void
 }
 
-// Elements in a collapsed panel or a hidden view are still mounted, so check they can be seen.
 const isShown = (element: Element | null | undefined): element is HTMLElement =>
   element instanceof HTMLElement && element.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })
 
-const inScreenOrder = (a: HTMLElement, b: HTMLElement) =>
-  a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+const SCROLL_MARGIN = 48
+const SCROLL_MS = 700
 
-/**
- * Builds a tour over the config's steps. `infoTips` maps a key to the element its tip sits on.
- * It tracks state and tells subscribers, but draws nothing.
- */
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+
+const OWN_LAYERS = '.help-tour-overlay, .help-tip-popover'
+
+const coverAt = (element: HTMLElement, x: number, y: number): DOMRect | null => {
+  const hit = document.elementsFromPoint(x, y).find((node) => !node.closest(OWN_LAYERS))
+  if (!hit || element.contains(hit) || hit.contains(element)) return null
+  for (let node: Element | null = hit; node; node = node.parentElement) {
+    const { position } = getComputedStyle(node)
+    if (position === 'fixed' || position === 'sticky') return node.getBoundingClientRect()
+  }
+  return null
+}
+
+const clearCovers = (element: HTMLElement, scrollers: Element[]) => {
+  const rect = element.getBoundingClientRect()
+  const xs = [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1]
+  let delta = 0
+  for (const x of xs) {
+    const cover = coverAt(element, x, rect.top + 1)
+    if (cover) delta = Math.min(delta, rect.top - cover.bottom - SCROLL_MARGIN)
+  }
+  if (!delta) {
+    for (const x of xs) {
+      const cover = coverAt(element, x, rect.bottom - 1)
+      if (cover) delta = Math.max(delta, rect.bottom - cover.top + SCROLL_MARGIN)
+    }
+  }
+  for (const node of scrollers) {
+    if (!delta) break
+    const before = node.scrollTop
+    node.scrollTop += delta
+    delta -= node.scrollTop - before
+  }
+}
+
+const scrollToward = (element: HTMLElement, frame: (scrolling: boolean) => void): (() => void) | null => {
+  const scrollers: Element[] = []
+  for (let node = element.parentElement; node; node = node.parentElement) scrollers.push(node)
+  const from = scrollers.map((node) => [node.scrollLeft, node.scrollTop])
+
+  const margin = element.style.scrollMargin
+  element.style.scrollMargin = `${SCROLL_MARGIN}px`
+  element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  element.style.scrollMargin = margin
+  clearCovers(element, scrollers)
+  const moves = scrollers
+    .map((node, i) => ({ node, x: from[i][0], y: from[i][1], dx: node.scrollLeft - from[i][0], dy: node.scrollTop - from[i][1] }))
+    .filter((move) => move.dx || move.dy)
+  if (moves.length === 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) return null
+
+  const go = (progress: number) =>
+    moves.forEach(({ node, x, y, dx, dy }) =>
+      node.scrollTo({ left: x + dx * progress, top: y + dy * progress, behavior: 'instant' }),
+    )
+  go(0)
+  const start = performance.now()
+  let id = 0
+  const tick = (now: number) => {
+    const t = Math.min((now - start) / SCROLL_MS, 1)
+    go(easeInOut(t))
+    frame(t < 1)
+    if (t < 1) id = requestAnimationFrame(tick)
+  }
+  id = requestAnimationFrame(tick)
+  return () => cancelAnimationFrame(id)
+}
+
 export const createTour = (config: TourStepConfig[], infoTips: Map<string, HTMLElement>): Tour => {
   let state: TourState | null = null
   const listeners = new Set<() => void>()
+  let cancelScroll = () => {}
 
   const emit = (next: TourState | null) => {
     state = next
     listeners.forEach((listener) => listener())
   }
 
-  // Scrolls before measuring, so the popover and the spotlight open where the area ends up.
   const show = (steps: TourStep[], index: number) => {
     const { spotlight } = steps[index]
-    spotlight.scrollIntoView({ block: 'nearest' })
-    emit({ steps, index, rect: spotlight.getBoundingClientRect() })
+    const measure = (scrolling: boolean) => emit({ steps, index, rect: spotlight.getBoundingClientRect(), scrolling })
+    cancelScroll()
+    const cancel = scrollToward(spotlight, measure)
+    cancelScroll = cancel ?? (() => {})
+    measure(cancel !== null)
   }
 
   const refresh = () => {
@@ -103,27 +147,29 @@ export const createTour = (config: TourStepConfig[], infoTips: Map<string, HTMLE
 
   const resolve = (step: TourStepConfig): TourStep[] => {
     if ('card' in step) {
-      const area = document.querySelector(step.spotlight)
+      const area = document.querySelector(step.spotlightSelector)
       return isShown(area)
-        ? [{ card: step.card, pulse: step.pulse, offset: step.offset, tipElement: null, spotlight: area, popover: 'center' }]
+        ? [{ card: step.card, pulseSelector: step.pulseSelector, offset: step.offset, tipElement: null, spotlight: area, popoverLocation: 'center' }]
         : []
     }
-    const ids = Array.isArray(step.infoTip) ? step.infoTip : [step.infoTip]
-    const shown: { infoTip: string; tipElement: HTMLElement }[] = []
-    for (const infoTip of ids) {
-      const tipElement = infoTips.get(infoTip)
-      if (isShown(tipElement)) shown.push({ infoTip, tipElement })
-    }
-    shown.sort((a, b) => inScreenOrder(a.tipElement, b.tipElement))
-
-    return shown.map(({ infoTip, tipElement }) => {
-      const match = step.spotlight ? tipElement.closest<HTMLElement>(step.spotlight) : null
-      const spotlight = match ?? tipElement.parentElement ?? tipElement
-      return { infoTip, tipElement, spotlight, popover: step.popover ?? 'at-tip', offset: step.offset }
-    })
+    const tipElement = infoTips.get(step.infoTopic)
+    if (!isShown(tipElement)) return []
+    const match = step.spotlightSelector ? tipElement.closest<HTMLElement>(step.spotlightSelector) : null
+    const spotlight = match ?? tipElement.parentElement ?? tipElement
+    return [
+      {
+        infoTopic: step.infoTopic,
+        tipElement,
+        spotlight,
+        popoverLocation: step.popoverLocation ?? 'at-tip',
+        pulseSelector: step.pulseSelector,
+        offset: step.offset,
+      },
+    ]
   }
 
   const stop = () => {
+    cancelScroll()
     window.removeEventListener('resize', refresh)
     emit(null)
   }

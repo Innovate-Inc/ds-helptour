@@ -1,7 +1,3 @@
-/*
- * Opt-in look for the help parts. Everything sits in @layer help-tour, so any unlayered app CSS,
- * or a later layer, wins. Tune it with the variables on :root.
- */
 @layer help-tour {
   :root {
     --help-tour-accent: #1f5f8b;
@@ -61,7 +57,6 @@
       margin: 0 0 0.5rem;
     }
 
-    /* Faded until hovered or focused, so it doesn't compete with the summary. */
     .more {
       display: block;
       width: fit-content;
@@ -120,7 +115,6 @@
     }
   }
 
-  /* The lit area glides from step to step. */
   .help-tour-spotlight {
     transition:
       top 200ms ease,
@@ -128,12 +122,15 @@
       width 200ms ease,
       height 200ms ease;
 
+    .help-tour-overlay[data-scrolling] & {
+      transition: none;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       transition: none;
     }
   }
 
-  /* A card's controls: a ring that breathes, so the reader sees where to act. */
   .help-tour-pulse {
     animation: help-tour-pulse 1.2s ease-in-out infinite alternate;
 
@@ -152,7 +149,6 @@
     }
   }
 
-  /* The Help page: a row of tabs over a scrolling panel. */
   [data-help-page] {
     display: flex;
     flex-direction: column;
@@ -219,10 +215,6 @@
       margin: 0 0 0.5rem;
       font-size: 1rem;
       color: var(--help-tour-accent);
-    }
-
-    .summary {
-      margin-block: 0 0.75rem;
     }
   }
 
@@ -333,7 +325,6 @@
     outline-offset: 2px;
   }
 
-  /* The Help panel, for apps with no Help route: a sheet on the right. */
   .help-panel {
     width: min(640px, 100vw);
     height: 100vh;

@@ -4,8 +4,8 @@ import { createHelp, type HelpOptions } from '../core/help'
 
 const config = (extra: Partial<HelpOptions> = {}): HelpOptions => ({
   infoTopics: {
-    sums: { title: 'Workload Sums', summary: 'Splits the <b>budget</b>.', sectionId: 'workload-sums', content: ['Per unit.'] },
-    totals: { title: 'Totals', summary: 'Rolled up.' },
+    sums: { title: 'Workload Sums', tip: 'Splits the <b>budget</b>.', helpSectionId: 'workload-sums', helpContent: ['Per unit.'] },
+    totals: { title: 'Totals', tip: 'Rolled up.' },
   },
   tabs: [
     { id: 'results', title: 'Results', content: [{ infoTopic: 'sums' }, { infoTopic: 'totals' }] },
@@ -24,7 +24,7 @@ const config = (extra: Partial<HelpOptions> = {}): HelpOptions => ({
 
 const detachers: (() => void)[] = []
 
-const setup = (extra?: Partial<HelpOptions>, markup = '<span data-help-tip="sums"></span>') => {
+const setup = (extra?: Partial<HelpOptions>, markup = '<span data-info-topic="sums"></span>') => {
   document.body.innerHTML = markup
   const navigate = vi.fn()
   const help = createHelp(config(extra))
@@ -50,7 +50,7 @@ describe('tips', () => {
   })
 
   it('keeps its clicks from reaching the control it sits in', async () => {
-    setup(undefined, '<div id="header"><span data-help-tip="sums"></span></div>')
+    setup(undefined, '<div id="header"><span data-info-topic="sums"></span></div>')
     const onHeaderClick = vi.fn()
     document.getElementById('header')!.addEventListener('click', onHeaderClick)
     await userEvent.click(screen.getByRole('button', { name: 'About Workload Sums' }))
@@ -60,10 +60,10 @@ describe('tips', () => {
 
   it('fills a marker added later, and ignores an unknown key', async () => {
     setup(undefined, '')
-    document.body.insertAdjacentHTML('beforeend', '<span data-help-tip="totals"></span><span data-help-tip="nope"></span>')
+    document.body.insertAdjacentHTML('beforeend', '<span data-info-topic="totals"></span><span data-info-topic="nope"></span>')
 
     expect(await screen.findByRole('button', { name: 'About Totals' })).toBeInTheDocument()
-    expect(document.querySelector('[data-help-tip="nope"]')).toBeEmptyDOMElement()
+    expect(document.querySelector('[data-info-topic="nope"]')).toBeEmptyDOMElement()
   })
 
   it('opens the Help panel at the section when there are no URLs', async () => {
@@ -82,11 +82,12 @@ describe('tour', () => {
     const { help } = setup(
       {
         tour: [
-          { infoTip: ['sums', 'totals'] },
-          { card: { title: 'More views', summary: 'Use the menu.' }, spotlight: 'main' },
+          { infoTopic: 'sums' },
+          { infoTopic: 'totals' },
+          { card: { title: 'More views', summary: 'Use the menu.' }, spotlightSelector: 'main' },
         ],
       },
-      '<button data-help-tour>Tour</button><main><span data-help-tip="sums"></span><span data-help-tip="totals"></span></main>',
+      '<button data-help-tour>Tour</button><main><span data-info-topic="sums"></span><span data-info-topic="totals"></span></main>',
     )
     await userEvent.click(screen.getByRole('button', { name: 'Tour' }))
 
@@ -103,13 +104,14 @@ describe('tour', () => {
 })
 
 describe('Help page', () => {
-  it('renders the marked tab and shows its target section', () => {
+  it('renders the marked tab and shows its target section, without the tooltip text', () => {
     setup(undefined, '<div data-help-page="results" data-help-section="workload-sums"></div>')
 
     expect(screen.getByRole('heading', { level: 2, name: 'Results' })).toBeInTheDocument()
     const section = document.getElementById('workload-sums')!
     expect(section).toHaveAttribute('data-highlight')
-    expect(section).toHaveTextContent('Splits the budget.Per unit.')
+    expect(section).toHaveTextContent('Per unit.')
+    expect(section).not.toHaveTextContent('Splits the budget.')
   })
 
   it('opens a question a link points at, and falls back to the first tab', async () => {

@@ -1,38 +1,23 @@
-/*
- * Text fields are HTML strings from the app's own config. They are trusted and inserted as-is,
- * so never put user input in them.
- */
-
 export interface InfoTopic {
   title: string
-  /** Short enough for the tip popover. Also the lead of its Help section. */
-  summary: string
-  /** The element id of its Help section. Defaults to its key. */
-  sectionId?: string
-  /** More content for its Help section, after the summary. */
-  content?: Block[]
+  tip: string
+  helpSectionId?: string
+  helpContent?: Block[]
 }
 
-/** One piece of Help page content. A plain string is a paragraph. */
 export type Block =
   | string
-  // An info topic's section: its title, summary and content.
   | { infoTopic: string }
-  // A section with no info topic behind it.
   | { title?: string; id?: string; className?: string; content: Block[] }
-  // A heading that starts a group of sections.
   | { heading: string }
   | { subheading: string }
   | { list: string[] }
-  // Numbered how-to steps.
   | { instructions: { title: string; body: string; tip?: string }[] }
   | { glossary: [term: string, definition: string][] }
   | { callout: string }
-  // A question that opens to show its answer.
   | { question: string; id?: string; answer: Block[] }
   | { html: string }
 
-/** One tab of the Help page. Its `id` is the value `data-help-page` and `helpUrl` use. */
 export interface HelpTab {
   id: string
   title: string
@@ -46,17 +31,14 @@ const el = (tag: string, className?: string, html?: string) => {
   return element
 }
 
-/** Builds a titled section, with an info topic's summary as its lead when given. */
-const section = (title: string | undefined, id: string | undefined, children: Node[], summary?: string) => {
+const section = (title: string | undefined, id: string | undefined, children: Node[]) => {
   const element = el('section', 'help-section')
   if (id) element.id = id
   if (title) element.append(el('h3', undefined, title))
-  if (summary) element.append(el('p', 'summary', summary))
   element.append(...children)
   return element
 }
 
-/** Turns Help content blocks into DOM nodes. `sectionId` gives each info topic's section its element id. */
 export const renderBlocks = (
   blocks: Block[],
   infoTopics: Record<string, InfoTopic>,
@@ -66,9 +48,8 @@ export const renderBlocks = (
     if (typeof block === 'string') return el('p', undefined, block)
     if ('infoTopic' in block) {
       const topic = infoTopics[block.infoTopic]
-      // An unknown key renders nothing.
       if (!topic) return document.createDocumentFragment()
-      return section(topic.title, sectionId(block.infoTopic), renderBlocks(topic.content ?? [], infoTopics, sectionId), topic.summary)
+      return section(topic.title, sectionId(block.infoTopic), renderBlocks(topic.helpContent ?? [], infoTopics, sectionId))
     }
     if ('content' in block) {
       const element = section(block.title, block.id, renderBlocks(block.content, infoTopics, sectionId))
@@ -111,13 +92,8 @@ export const renderBlocks = (
     return template.content
   })
 
-/** The section id a URL hash points at, or null. */
 export const readHashSection = (hash: string): string | null => (hash.length > 1 ? decodeURIComponent(hash.slice(1)) : null)
 
-/**
- * Scrolls a help section into view and marks it with `data-highlight`, moving the mark off any other
- * section in `root`. Returns the section, or null if `root` has none with that id.
- */
 export const showSection = (root: ParentNode, id: string): HTMLElement | null => {
   root.querySelectorAll('[data-highlight]').forEach((element) => element.removeAttribute('data-highlight'))
   const section = root.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
