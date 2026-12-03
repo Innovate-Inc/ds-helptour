@@ -21,6 +21,7 @@ export type TourStepConfig = (
   offset?: [number, number]
 }
 
+/** A configured step, matched to elements on the page. */
 export interface TourStep {
   infoTopic?: string
   card?: TourCard
@@ -51,13 +52,16 @@ export interface Tour {
 const isShown = (element: Element | null | undefined): element is HTMLElement =>
   element instanceof HTMLElement && element.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })
 
+// Space in px the tour leaves between a step and the window edge, or a sticky bar, when it scrolls.
 const SCROLL_MARGIN = 48
+// How long the tour's scroll animation takes, in ms.
 const SCROLL_MS = 700
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
 
 const OWN_LAYERS = '.help-tour-overlay, .help-tip-popover'
 
+/** The rect of a fixed or sticky element, such as a sticky header, that covers this point. */
 const coverAt = (element: HTMLElement, x: number, y: number): DOMRect | null => {
   const hit = document.elementsFromPoint(x, y).find((node) => !node.closest(OWN_LAYERS))
   if (!hit || element.contains(hit) || hit.contains(element)) return null
@@ -68,6 +72,7 @@ const coverAt = (element: HTMLElement, x: number, y: number): DOMRect | null => 
   return null
 }
 
+/** Scrolls a little more, so fixed or sticky bars don't cover the element. */
 const clearCovers = (element: HTMLElement, scrollers: Element[]) => {
   const rect = element.getBoundingClientRect()
   const xs = [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1]
@@ -90,11 +95,13 @@ const clearCovers = (element: HTMLElement, scrollers: Element[]) => {
   }
 }
 
+/** Scrolls the element into view with easing. Returns a cancel function, or null when nothing animates. */
 const scrollToward = (element: HTMLElement, frame: (scrolling: boolean) => void): (() => void) | null => {
   const scrollers: Element[] = []
   for (let node = element.parentElement; node; node = node.parentElement) scrollers.push(node)
   const from = scrollers.map((node) => [node.scrollLeft, node.scrollTop])
 
+  // Jumps to the end to measure each scroller's distance, then animates there from the start.
   const margin = element.style.scrollMargin
   element.style.scrollMargin = `${SCROLL_MARGIN}px`
   element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
@@ -122,6 +129,7 @@ const scrollToward = (element: HTMLElement, frame: (scrolling: boolean) => void)
   return () => cancelAnimationFrame(id)
 }
 
+/** Runs the tour. Steps are matched to the page at start, so hidden or missing ones are skipped. */
 export const createTour = (config: TourStepConfig[], infoTips: Map<string, HTMLElement>): Tour => {
   let state: TourState | null = null
   const listeners = new Set<() => void>()

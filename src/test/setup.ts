@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
+// jsdom lacks these browser APIs. The stand-ins do just enough for the tests.
 HTMLElement.prototype.checkVisibility = function () {
   return this.isConnected && !this.closest('[hidden]')
 }

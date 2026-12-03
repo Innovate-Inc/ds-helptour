@@ -1,12 +1,15 @@
 import { lockScroll } from './scroll-lock'
 import type { Tour } from './tour'
 
+// Space in px the spotlight adds around its target on every side.
 const PAD = 6
 
+/** Dims the page around each tour step and pulses its pulseSelector matches. Returns an unmount function. */
 export const mountTourOverlay = (tour: Tour): (() => void) => {
   const overlay = document.createElement('div')
   overlay.className = 'help-tour-overlay'
   overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--help-tour-z,1299)'
+  // A huge shadow around the spotlight dims everything outside it.
   const spotlight = document.createElement('div')
   spotlight.className = 'help-tour-spotlight'
   spotlight.style.cssText =

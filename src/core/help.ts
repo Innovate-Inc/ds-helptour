@@ -3,6 +3,8 @@ import { mountTourOverlay } from './overlay'
 import { lockScroll } from './scroll-lock'
 import { createTour, type Tour, type TourStep, type TourStepConfig } from './tour'
 
+// --- Types ---
+
 export type HelpNavigate = (href: string, options: { replace: boolean }) => void
 
 export interface HelpLabels {
@@ -36,6 +38,8 @@ export interface Help {
   renderPage: (page: HTMLElement) => void
 }
 
+// --- Elements ---
+
 const LABELS: HelpLabels = {
   more: 'More in Help →',
   back: 'Back',
@@ -48,8 +52,10 @@ const LABELS: HelpLabels = {
 const ICON =
   '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8"/></svg>'
 
+// Gives each instance its own popover title id.
 let instances = 0
 
+/** A left click with no modifier keys. Other clicks are left to the browser, such as Ctrl-click for a new tab. */
 const isPlainClick = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 
@@ -70,10 +76,12 @@ const plainText = (html: string) => {
   return template.content.textContent ?? ''
 }
 
+// Smallest space in px between a popover and the window edge.
 const MARGIN = 8
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
 
+/** Places a box below a rect (above it if there is no room), or centered on it, inside the viewport. */
 const placeBox = (
   box: HTMLElement,
   rect: DOMRect,
@@ -96,6 +104,9 @@ const placeBox = (
   box.style.left = `${clamp(left, MARGIN, innerWidth - width - MARGIN)}px`
 }
 
+// --- createHelp ---
+
+/** Builds the tooltips, Help page, Help panel and tour from one config. attach() connects them to the page. */
 export const createHelp = (options: HelpOptions): Help => {
   const { infoTopics, tabs = [], helpUrl } = options
   const labels = { ...LABELS, ...options.labels }
@@ -117,6 +128,7 @@ export const createHelp = (options: HelpOptions): Help => {
   }
   tabs.forEach(({ id, content }) => index(id, content))
 
+  // A topic resolves to the tab that lists it, or null if none does. Any other string is a tab id.
   const resolve = (target: string): { tab: string; section?: string } | null => {
     if (!isInfoTopic(target)) return { tab: target }
     const tab = tabOf.get(target)
@@ -132,6 +144,7 @@ export const createHelp = (options: HelpOptions): Help => {
   let dialog: HTMLDialogElement | undefined
   let unlockScroll = () => {}
 
+  // With a router, the Help page moves by URL. The panel always switches in place.
   const go = (page: HTMLElement, tab: string, section?: string) => {
     if (navigate && helpUrl && !dialog?.contains(page)) {
       navigate(helpUrl(tab, section), { replace: true })
@@ -174,6 +187,7 @@ export const createHelp = (options: HelpOptions): Help => {
     return panel
   }
 
+  /** Shows the tab and section named in the page's data attributes. Rebuilds only when the tab changes. */
   const renderPage = (page: HTMLElement) => {
     const tab = tabs.find(({ id }) => id === page.dataset.helpPage) ?? tabs[0]
     if (!tab) return
@@ -222,6 +236,7 @@ export const createHelp = (options: HelpOptions): Help => {
     owner?.setAttribute('aria-expanded', 'true')
   }
 
+  // During the tour, the overlay handles outside clicks and Escape.
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as Node
     if (!tour.getState() && !popover!.contains(target) && !owner?.contains(target)) hide()
@@ -260,6 +275,7 @@ export const createHelp = (options: HelpOptions): Help => {
       popover.tabIndex = -1
       popover.setAttribute('role', 'dialog')
       popover.setAttribute('aria-labelledby', titleId)
+      // Replaces the browser's centered popover styles, so placeBox can position it.
       popover.style.cssText = 'position:fixed;inset:auto;margin:0'
       document.body.append(popover)
     }
@@ -343,6 +359,7 @@ export const createHelp = (options: HelpOptions): Help => {
       return
     }
     const step = state.steps[state.index]
+    // Same step: only the spotlight moved.
     if (step === shownStep) {
       reposition()
       return
@@ -352,6 +369,7 @@ export const createHelp = (options: HelpOptions): Help => {
     const [heading, text] = topic ? [topic.title, topic.tip] : [step.card!.title, step.card!.summary]
     const tipButton = step.tipElement?.querySelector<HTMLElement>('.help-tip') ?? undefined
     const anchor = step.popoverLocation === 'at-tip' ? step.tipElement! : step.spotlight
+    // The gap is wider below the spotlight, which is drawn 6px larger than its target.
     const place = () =>
       placeBox(
         popover!,
@@ -384,12 +402,14 @@ export const createHelp = (options: HelpOptions): Help => {
     tip.setAttribute('aria-label', `About ${plainText(infoTopics[id].title)}`)
     tip.setAttribute('aria-haspopup', 'dialog')
     tip.setAttribute('aria-expanded', 'false')
+    // The (i) can sit inside a control, such as a sortable header. Its events must not reach it.
     tip.addEventListener('mousedown', stopEvent)
     tip.addEventListener('keydown', stopEvent)
     marker.append(tip)
     infoTips.set(id, marker)
   }
 
+  // A Help page is filled only when it is empty or already ours, so app content in it is never replaced.
   const handle = (element: HTMLElement) => {
     if (element.dataset.infoTopic !== undefined) fillTip(element)
     else if (rendered.has(element) || !element.childElementCount) renderPage(element)
@@ -400,6 +420,7 @@ export const createHelp = (options: HelpOptions): Help => {
     node.querySelectorAll<HTMLElement>('[data-info-topic],[data-help-page]').forEach(handle)
   }
 
+  /** Wires up markers and Help pages under root, now and as they are added. Returns a detach function. */
   const attach = (root: HTMLElement = document.body, attachOptions: AttachOptions = {}) => {
     navigate = attachOptions.navigate
     const onClick = (event: MouseEvent) => {
@@ -410,6 +431,7 @@ export const createHelp = (options: HelpOptions): Help => {
         if (record.type === 'attributes') handle(record.target as HTMLElement)
         else record.addedNodes.forEach((node) => node instanceof HTMLElement && scan(node))
       }
+      // Closes a tooltip whose (i) left the page.
       if (owner && !owner.isConnected && !tour.getState()) hide()
     })
     scan(root)

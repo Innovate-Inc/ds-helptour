@@ -1,3 +1,4 @@
+/* The default look. It sits in a layer, so any unlayered app CSS overrides it. */
 @layer help-tour {
   :root {
     --help-tour-accent: #1f5f8b;
@@ -122,6 +123,7 @@
       width 200ms ease,
       height 200ms ease;
 
+    /* Follows the target frame by frame while the tour scrolls. */
     .help-tour-overlay[data-scrolling] & {
       transition: none;
     }

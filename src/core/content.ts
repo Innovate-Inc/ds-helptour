@@ -39,6 +39,7 @@ const section = (title: string | undefined, id: string | undefined, children: No
   return element
 }
 
+/** Turns Help blocks into DOM nodes. All text is inserted as HTML. */
 export const renderBlocks = (
   blocks: Block[],
   infoTopics: Record<string, InfoTopic>,
@@ -88,8 +89,10 @@ export const renderBlocks = (
     return template.content
   })
 
+/** Reads a section id from a URL hash, or null when the hash is empty. */
 export const readHashSection = (hash: string): string | null => (hash.length > 1 ? decodeURIComponent(hash.slice(1)) : null)
 
+/** Highlights the element with this id and scrolls it to the top. */
 export const showSection = (root: ParentNode, id: string): HTMLElement | null => {
   root.querySelectorAll('[data-highlight]').forEach((element) => element.removeAttribute('data-highlight'))
   const section = root.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
