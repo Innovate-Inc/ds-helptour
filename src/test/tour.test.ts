@@ -32,7 +32,7 @@ const setup = () => {
 }
 
 describe('tour', () => {
-  it('skips tips that are not on screen and keeps array order over page order', () => {
+  it('skips steps that are not on screen and keeps array order over page order', () => {
     const { tour } = setup()
     tour.start()
 
@@ -51,7 +51,7 @@ describe('tour', () => {
     expect(tour.getState()).toBeNull()
   })
 
-  it('keeps one overlay through the steps, pulses a card’s controls, and removes both on stop', () => {
+  it('keeps one overlay through the steps, pulses on a card step, and removes both on stop', () => {
     const { tour } = setup()
     tour.start()
     tour.next()

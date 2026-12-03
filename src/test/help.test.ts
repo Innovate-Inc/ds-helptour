@@ -38,8 +38,8 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('tips', () => {
-  it('fills a marker with a tip whose link goes through the app router', async () => {
+describe('tooltips', () => {
+  it('gives a marker an (i) whose tooltip links to Help through the app router', async () => {
     const { navigate } = setup()
     await userEvent.click(screen.getByRole('button', { name: 'About Workload Sums' }))
 
@@ -49,7 +49,7 @@ describe('tips', () => {
     expect(navigate).toHaveBeenCalledWith('/help/results#workload-sums', { replace: false })
   })
 
-  it('keeps its clicks from reaching the control it sits in', async () => {
+  it('keeps (i) clicks from reaching the control it sits in', async () => {
     setup(undefined, '<div id="header"><span data-info-topic="sums"></span></div>')
     const onHeaderClick = vi.fn()
     document.getElementById('header')!.addEventListener('click', onHeaderClick)
@@ -66,7 +66,7 @@ describe('tips', () => {
     expect(document.querySelector('[data-info-topic="nope"]')).toBeEmptyDOMElement()
   })
 
-  it('opens the Help panel at the section when there are no URLs', async () => {
+  it('opens the Help panel at the section when there is no helpUrl', async () => {
     setup({ helpUrl: undefined })
     await userEvent.click(screen.getByRole('button', { name: 'About Workload Sums' }))
     await userEvent.click(screen.getByRole('button', { name: /More in Help/ }))
@@ -78,7 +78,7 @@ describe('tips', () => {
 })
 
 describe('tour', () => {
-  it('opens each tip as a step, then the card, then ends', async () => {
+  it('shows each info topic as a step, then the card, then ends', async () => {
     const { help } = setup(
       {
         tour: [
@@ -121,7 +121,7 @@ describe('Help page', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['FAQ', 'Results'])
   })
 
-  it('moves tabs and copy links through the app router, replacing history', async () => {
+  it('moves tabs and Help links through the app router, replacing history', async () => {
     const { navigate } = setup(undefined, '<div data-help-page="faq"></div>')
     await userEvent.click(screen.getByRole('button', { name: 'Results' }))
     expect(navigate).toHaveBeenLastCalledWith('/help/results', { replace: true })
