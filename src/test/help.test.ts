@@ -1,32 +1,30 @@
 import { screen, within } from '@testing-library/dom'
 import userEvent from '@testing-library/user-event'
-import { createHelp, type HelpOptions } from './help'
+import { createHelp, type HelpOptions } from '../core/help'
 
-type Id = 'sums' | 'totals'
-
-const config = (extra: Partial<HelpOptions<Id>> = {}): HelpOptions<Id> => ({
-  topics: {
-    sums: { title: 'Workload Sums', summary: 'Splits the <b>budget</b>.', section: 'workload-sums', body: ['Per unit.'] },
+const config = (extra: Partial<HelpOptions> = {}): HelpOptions => ({
+  infoTopics: {
+    sums: { title: 'Workload Sums', summary: 'Splits the <b>budget</b>.', sectionId: 'workload-sums', content: ['Per unit.'] },
     totals: { title: 'Totals', summary: 'Rolled up.' },
   },
   tabs: [
-    { id: 'results', title: 'Results', body: [{ topic: 'sums' }, { topic: 'totals' }] },
+    { id: 'results', title: 'Results', content: [{ infoTopic: 'sums' }, { infoTopic: 'totals' }] },
     {
       id: 'faq',
       title: 'FAQ',
-      body: [
+      content: [
         { question: 'Can I export?', id: 'export', answer: ['Yes.'] },
         'See <a data-help-link="sums">the sums</a>.',
       ],
     },
   ],
-  getHref: (tab, section) => `/help/${tab}${section ? `#${section}` : ''}`,
+  helpUrl: (tab, section) => `/help/${tab}${section ? `#${section}` : ''}`,
   ...extra,
 })
 
 const detachers: (() => void)[] = []
 
-const setup = (extra?: Partial<HelpOptions<Id>>, markup = '<span data-help-tip="sums"></span>') => {
+const setup = (extra?: Partial<HelpOptions>, markup = '<span data-help-tip="sums"></span>') => {
   document.body.innerHTML = markup
   const navigate = vi.fn()
   const help = createHelp(config(extra))
@@ -60,7 +58,7 @@ describe('tips', () => {
     expect(onHeaderClick).not.toHaveBeenCalled()
   })
 
-  it('fills a marker added later, and ignores an unknown topic', async () => {
+  it('fills a marker added later, and ignores an unknown key', async () => {
     setup(undefined, '')
     document.body.insertAdjacentHTML('beforeend', '<span data-help-tip="totals"></span><span data-help-tip="nope"></span>')
 
@@ -69,7 +67,7 @@ describe('tips', () => {
   })
 
   it('opens the Help panel at the section when there are no URLs', async () => {
-    setup({ getHref: undefined })
+    setup({ helpUrl: undefined })
     await userEvent.click(screen.getByRole('button', { name: 'About Workload Sums' }))
     await userEvent.click(screen.getByRole('button', { name: /More in Help/ }))
 
@@ -84,8 +82,8 @@ describe('tour', () => {
     const { help } = setup(
       {
         tour: [
-          { topic: ['sums', 'totals'] },
-          { card: { title: 'More views', summary: 'Use the menu.' }, highlight: 'main' },
+          { infoTip: ['sums', 'totals'] },
+          { card: { title: 'More views', summary: 'Use the menu.' }, spotlight: 'main' },
         ],
       },
       '<button data-help-tour>Tour</button><main><span data-help-tip="sums"></span><span data-help-tip="totals"></span></main>',
@@ -106,7 +104,7 @@ describe('tour', () => {
 
 describe('Help page', () => {
   it('renders the marked tab and shows its target section', () => {
-    setup(undefined, '<div data-help-page="results" data-help-target="workload-sums"></div>')
+    setup(undefined, '<div data-help-page="results" data-help-section="workload-sums"></div>')
 
     expect(screen.getByRole('heading', { level: 2, name: 'Results' })).toBeInTheDocument()
     const section = document.getElementById('workload-sums')!
@@ -115,7 +113,7 @@ describe('Help page', () => {
   })
 
   it('opens a question a link points at, and falls back to the first tab', async () => {
-    setup(undefined, '<div data-help-page="faq" data-help-target="export"></div><div data-help-page="nope"></div>')
+    setup(undefined, '<div data-help-page="faq" data-help-section="export"></div><div data-help-page="nope"></div>')
 
     expect(document.getElementById('export')).toHaveProperty('open', true)
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['FAQ', 'Results'])

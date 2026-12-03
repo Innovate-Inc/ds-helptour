@@ -1,57 +1,71 @@
-import type { Anchors } from './anchors'
+/** A tour step with no tip of its own. */
+export interface TourCard {
+  title: string
+  summary: string
+  /** The info topic key whose Help section its "More in Help" opens. */
+  moreInHelp?: string
+}
 
-/** Where a step's popover opens: under its tip, under the lit area, or centered on the lit area. */
-export type TourPlace = 'tip' | 'below' | 'center'
+/** Where a step's popover opens: at its tip, below the spotlight, or centered on the spotlight. */
+export type TourPopover = 'at-tip' | 'below-spotlight' | 'center'
 
 /** One entry in a tour's config. */
-export type TourStepConfig<Id extends string, Topic> =
+export type TourStepConfig = (
   | {
       /** The tip to open. With a list, one step for each tip on screen, in screen order. */
-      topic: Id | Id[]
+      infoTip: string | string[]
       /** A CSS selector matched from the tip outward (`closest`) for the area to light up. Defaults to the tip's parent. */
-      highlight?: string
-      /** `below` opens the popover under the lit area, so it doesn't cover it. Defaults to under the tip. */
-      place?: 'tip' | 'below'
+      spotlight?: string
+      /** `below-spotlight` opens the popover under the spotlight, so it doesn't cover it. Defaults to `at-tip`. */
+      popover?: 'at-tip' | 'below-spotlight'
     }
   | {
-      /** A card with no tip, centered on the first element that matches `highlight`. */
-      card: Topic
-      highlight: string
+      /** A card with no tip, centered on the first element that matches `spotlight`. */
+      card: TourCard
+      spotlight: string
       /** A CSS selector for the controls the card talks about; they pulse while it shows. */
       pulse?: string
     }
-
-export interface TourStep<Id extends string, Topic> {
-  /** Set for a tip step. */
-  topic?: Id
-  /** Set for a card step, which has no tip. */
-  card?: Topic
-  pulse?: string
-  /** The tip's element. Null for a card. */
-  anchor: HTMLElement | null
-  /** The area the overlay leaves lit. */
-  highlight: HTMLElement
-  place: TourPlace
+) & {
+  /**
+   * `[x, y]` in px, added after the popover is placed. It still stays on screen.
+   * A fixed nudge can be wrong at other screen sizes, so check narrow and wide screens.
+   */
+  offset?: [number, number]
 }
 
-export interface TourState<Id extends string, Topic> {
-  steps: TourStep<Id, Topic>[]
+export interface TourStep {
+  /** Set for a tip step. */
+  infoTip?: string
+  /** Set for a card step, which has no tip. */
+  card?: TourCard
+  pulse?: string
+  offset?: [number, number]
+  /** The element the tip sits on. Null for a card. */
+  tipElement: HTMLElement | null
+  /** The area the overlay leaves lit. */
+  spotlight: HTMLElement
+  popover: TourPopover
+}
+
+export interface TourState {
+  steps: TourStep[]
   index: number
-  /** Where `highlight` sits on screen for the current step. */
+  /** Where `spotlight` sits on screen for the current step. */
   rect: DOMRect
 }
 
-export interface Tour<Id extends string, Topic> {
+export interface Tour {
   /** Starts over the steps that are on screen now, skipping the rest. Does nothing if none are. */
   start: () => void
   /** Moves one step on. Moving past the last step ends the tour. */
   next: () => void
   back: () => void
   stop: () => void
-  /** Measures the lit area again, e.g. after a resize. */
+  /** Measures the spotlight again, e.g. after a resize. */
   refresh: () => void
   /** The current step, or null when the tour isn't running. */
-  getState: () => TourState<Id, Topic> | null
+  getState: () => TourState | null
   /** Calls the listener on every state change. Returns a function that unsubscribes it. */
   subscribe: (listener: () => void) => () => void
 }
@@ -63,47 +77,49 @@ const isShown = (element: Element | null | undefined): element is HTMLElement =>
 const inScreenOrder = (a: HTMLElement, b: HTMLElement) =>
   a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
 
-/** Builds a tour over the config's steps. It tracks state and tells subscribers, but draws nothing. */
-export const createTour =<Id extends string, Topic>(
-  config: TourStepConfig<Id, Topic>[],
-  anchors: Anchors<Id>,
-): Tour<Id, Topic> => {
-  let state: TourState<Id, Topic> | null = null
+/**
+ * Builds a tour over the config's steps. `infoTips` maps a key to the element its tip sits on.
+ * It tracks state and tells subscribers, but draws nothing.
+ */
+export const createTour = (config: TourStepConfig[], infoTips: Map<string, HTMLElement>): Tour => {
+  let state: TourState | null = null
   const listeners = new Set<() => void>()
 
-  const emit = (next: TourState<Id, Topic> | null) => {
+  const emit = (next: TourState | null) => {
     state = next
     listeners.forEach((listener) => listener())
   }
 
-  // Scrolls before measuring, so the popover and the lit area open where the area ends up.
-  const show = (steps: TourStep<Id, Topic>[], index: number) => {
-    const { highlight } = steps[index]
-    highlight.scrollIntoView({ block: 'nearest' })
-    emit({ steps, index, rect: highlight.getBoundingClientRect() })
+  // Scrolls before measuring, so the popover and the spotlight open where the area ends up.
+  const show = (steps: TourStep[], index: number) => {
+    const { spotlight } = steps[index]
+    spotlight.scrollIntoView({ block: 'nearest' })
+    emit({ steps, index, rect: spotlight.getBoundingClientRect() })
   }
 
   const refresh = () => {
     if (state) show(state.steps, state.index)
   }
 
-  const resolve = (step: TourStepConfig<Id, Topic>): TourStep<Id, Topic>[] => {
+  const resolve = (step: TourStepConfig): TourStep[] => {
     if ('card' in step) {
-      const area = document.querySelector(step.highlight)
-      return isShown(area) ? [{ card: step.card, pulse: step.pulse, anchor: null, highlight: area, place: 'center' }] : []
+      const area = document.querySelector(step.spotlight)
+      return isShown(area)
+        ? [{ card: step.card, pulse: step.pulse, offset: step.offset, tipElement: null, spotlight: area, popover: 'center' }]
+        : []
     }
-    const topics = Array.isArray(step.topic) ? step.topic : [step.topic]
-    const shown: { topic: Id; anchor: HTMLElement }[] = []
-    for (const topic of topics) {
-      const anchor = anchors.get(topic)
-      if (isShown(anchor)) shown.push({ topic, anchor })
+    const ids = Array.isArray(step.infoTip) ? step.infoTip : [step.infoTip]
+    const shown: { infoTip: string; tipElement: HTMLElement }[] = []
+    for (const infoTip of ids) {
+      const tipElement = infoTips.get(infoTip)
+      if (isShown(tipElement)) shown.push({ infoTip, tipElement })
     }
-    shown.sort((a, b) => inScreenOrder(a.anchor, b.anchor))
+    shown.sort((a, b) => inScreenOrder(a.tipElement, b.tipElement))
 
-    return shown.map(({ topic, anchor }) => {
-      const match = step.highlight ? anchor.closest<HTMLElement>(step.highlight) : null
-      const highlight = match ?? anchor.parentElement ?? anchor
-      return { topic, anchor, highlight, place: step.place ?? 'tip' }
+    return shown.map(({ infoTip, tipElement }) => {
+      const match = step.spotlight ? tipElement.closest<HTMLElement>(step.spotlight) : null
+      const spotlight = match ?? tipElement.parentElement ?? tipElement
+      return { infoTip, tipElement, spotlight, popover: step.popover ?? 'at-tip', offset: step.offset }
     })
   }
 

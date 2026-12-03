@@ -1,17 +1,10 @@
-import { type Anchors, createAnchors } from './anchors'
-import { type Block, type HelpTab, type HelpTopic, renderBlocks } from './content'
+import { type Block, type HelpTab, type InfoTopic, renderBlocks, showSection } from './content'
 import { mountTourOverlay } from './overlay'
-import { placeBox } from './position'
-import { showSection } from './target'
 import { createTour, type Tour, type TourStepConfig } from './tour'
 
-/** A tour step with no tip of its own. */
-export interface TourCard<Id extends string> {
-  title: string
-  summary: string
-  /** The topic whose Help section its "More in Help" opens. */
-  more?: Id
-}
+// ============================================================================
+// Types
+// ============================================================================
 
 /** The app's router. Help links go through it, so they move without a page load. */
 export type HelpNavigate = (href: string, options: { replace: boolean }) => void
@@ -26,14 +19,14 @@ export interface HelpLabels {
   tabs: string
 }
 
-export interface HelpOptions<Id extends string> {
-  topics: Record<Id, HelpTopic<Id>>
-  /** The Help page's tabs, in order. A topic's section lives on the tab that lists it. */
-  tabs?: HelpTab<Id>[]
+export interface HelpOptions {
+  infoTopics: Record<string, InfoTopic>
+  /** The Help page's tabs, in order. An info topic's section lives on the tab that lists it. */
+  tabs?: HelpTab[]
   /** The tour's steps, in order. A step whose tip or area isn't on screen is skipped. */
-  tour?: TourStepConfig<Id, TourCard<Id>>[]
+  tour?: TourStepConfig[]
   /** The URL of a Help tab and a section on it. Without it, "More in Help" opens the Help panel. */
-  getHref?: (tab: string, section?: string) => string
+  helpUrl?: (tab: string, section?: string) => string
   labels?: Partial<HelpLabels>
 }
 
@@ -41,22 +34,27 @@ export interface AttachOptions {
   navigate?: HelpNavigate
 }
 
-export interface Help<Id extends string> {
-  topics: Record<Id, HelpTopic<Id>>
-  anchors: Anchors<Id>
-  tour: Tour<Id, TourCard<Id>>
+export interface Help {
+  infoTopics: Record<string, InfoTopic>
+  /** The element each info tip sits on, by key. The tour finds its steps here. */
+  infoTips: Map<string, HTMLElement>
+  tour: Tour
   /**
    * Fills the `data-help-tip` and `data-help-page` markers under `root`, now and as they appear,
    * and starts the tour from any `data-help-tour` element. Returns a function that stops it.
    */
   attach: (root?: HTMLElement, options?: AttachOptions) => () => void
-  /** The URL of a topic's Help section. Undefined without `getHref`, or for a topic on no tab. */
-  href: (topic: Id) => string | undefined
-  /** Opens the Help panel at a topic's section, or at the first tab. */
-  open: (topic?: Id) => void
-  /** Renders the Help page into an element, at its `data-help-page` tab and `data-help-target` section. */
+  /** The URL of an info topic's Help section. Undefined without `helpUrl`, or for one on no tab. */
+  urlFor: (infoTopic: string) => string | undefined
+  /** Opens the Help panel at an info topic's section, or at the first tab. */
+  openPanel: (infoTopic?: string) => void
+  /** Renders the Help page into an element, at its `data-help-page` tab and `data-help-section` section. */
   renderPage: (page: HTMLElement) => void
 }
+
+// ============================================================================
+// Defaults and small helpers
+// ============================================================================
 
 const LABELS: HelpLabels = {
   more: 'More in Help →',
@@ -78,51 +76,99 @@ const isPlainClick = (event: MouseEvent) =>
 
 const stopEvent = (event: Event) => event.stopPropagation()
 
-const button = (className: string, text: string, onClick: (event: MouseEvent) => void) => {
+const button = (className: string, html: string, onClick: (event: MouseEvent) => void) => {
   const element = document.createElement('button')
   element.type = 'button'
   element.className = className
-  element.textContent = text
+  element.innerHTML = html
   element.addEventListener('click', onClick)
   return element
 }
 
-/** Ties the app's topics, Help page and tour together, from one config. */
-export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id> => {
-  const { topics, tabs = [], getHref } = options
+/** Config text with its tags removed, for attributes like aria-label. */
+const plainText = (html: string) => {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  return template.content.textContent ?? ''
+}
+
+// ============================================================================
+// Popover placement
+// ============================================================================
+
+// Space kept between the popover and the edge of the viewport, in px.
+const MARGIN = 8
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
+
+/**
+ * Places a fixed-position box under a rect with their left edges lined up, or centered on it.
+ * Flips the box above the rect when there's no room below, adds `offset`, and keeps it inside the viewport.
+ */
+const placeBox = (
+  box: HTMLElement,
+  rect: DOMRect,
+  place: 'below' | 'center',
+  gap = 4,
+  [dx, dy]: [number, number] = [0, 0],
+) => {
+  const { width, height } = box.getBoundingClientRect()
+  let top = rect.bottom + gap
+  let left = rect.left
+  if (place === 'center') {
+    top = rect.top + (rect.height - height) / 2
+    left = rect.left + (rect.width - width) / 2
+  } else if (top + height > innerHeight - MARGIN && rect.top - gap - height >= MARGIN) {
+    top = rect.top - gap - height
+  }
+  top += dy
+  left += dx
+  box.style.top = `${clamp(top, MARGIN, innerHeight - height - MARGIN)}px`
+  box.style.left = `${clamp(left, MARGIN, innerWidth - width - MARGIN)}px`
+}
+
+/** Ties the app's info tips, Help page and tour together, from one config. */
+export const createHelp = (options: HelpOptions): Help => {
+  // ==========================================================================
+  // Setup: config, and where each info topic lives in Help
+  // ==========================================================================
+
+  const { infoTopics, tabs = [], helpUrl } = options
   const labels = { ...LABELS, ...options.labels }
   const titleId = `help-tip-title-${++instances}`
-  const anchors = createAnchors<Id>()
-  const tour = createTour(options.tour ?? [], anchors)
+  const infoTips = new Map<string, HTMLElement>()
+  const tour = createTour(options.tour ?? [], infoTips)
   let navigate: HelpNavigate | undefined
 
-  const sectionId = (id: Id) => topics[id].section ?? id
-  const isTopic = (id: string): id is Id => Object.hasOwn(topics, id)
+  const sectionId = (id: string) => infoTopics[id].sectionId ?? id
+  const isInfoTopic = (id: string) => Object.hasOwn(infoTopics, id)
 
-  // The tab each topic's section sits on.
+  // The tab each info topic's section sits on.
   const tabOf = new Map<string, string>()
-  const index = (tab: string, blocks: Block<Id>[]) => {
+  const index = (tab: string, blocks: Block[]) => {
     for (const block of blocks) {
       if (typeof block !== 'object') continue
-      if ('topic' in block) tabOf.set(block.topic, tab)
-      else if ('body' in block) index(tab, block.body)
+      if ('infoTopic' in block) tabOf.set(block.infoTopic, tab)
+      else if ('content' in block) index(tab, block.content)
     }
   }
-  tabs.forEach(({ id, body }) => index(id, body))
+  tabs.forEach(({ id, content }) => index(id, content))
 
-  /** Where a link goes: a topic's tab and section, or a tab. Null for a topic on no tab. */
-  const resolve = (target: string): [tab: string, section?: string] | null => {
-    if (!isTopic(target)) return [target]
+  /** Where a link goes: an info topic's tab and section, or a tab. Null for an info topic on no tab. */
+  const resolve = (target: string): { tab: string; section?: string } | null => {
+    if (!isInfoTopic(target)) return { tab: target }
     const tab = tabOf.get(target)
-    return tab ? [tab, sectionId(target)] : null
+    return tab ? { tab, section: sectionId(target) } : null
   }
 
-  const href = (topic: Id) => {
-    const to = resolve(topic)
-    return to && getHref ? getHref(...to) : undefined
+  const urlFor = (infoTopic: string) => {
+    const to = resolve(infoTopic)
+    return to && helpUrl ? helpUrl(to.tab, to.section) : undefined
   }
 
-  // --- Help page ---
+  // ==========================================================================
+  // Help page and Help panel
+  // ==========================================================================
 
   // What each page last showed. A new section on the same tab reuses the panel instead of rebuilding it.
   const rendered = new WeakMap<HTMLElement, { tab: string; target: string; panel: HTMLElement }>()
@@ -131,17 +177,17 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
   /** Moves a page to a tab and section: through the app's router when it has one, else in place. */
   const go = (page: HTMLElement, tab: string, section?: string) => {
     // The Help panel never uses the router. It changes in place.
-    if (navigate && getHref && !dialog?.contains(page)) {
-      navigate(getHref(tab, section), { replace: true })
+    if (navigate && helpUrl && !dialog?.contains(page)) {
+      navigate(helpUrl(tab, section), { replace: true })
       return
     }
     page.dataset.helpPage = tab
-    page.dataset.helpTarget = section ?? ''
+    page.dataset.helpSection = section ?? ''
     renderPage(page)
   }
 
   /** Builds a page's tab bar and the panel for one tab. Returns the panel. */
-  const buildPage = (page: HTMLElement, tab: HelpTab<Id>) => {
+  const buildPage = (page: HTMLElement, tab: HelpTab) => {
     const nav = document.createElement('nav')
     nav.className = 'help-page-tabs'
     nav.setAttribute('aria-label', labels.tabs)
@@ -154,20 +200,20 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     const panel = document.createElement('div')
     panel.className = 'help-page-panel'
     const heading = document.createElement('h2')
-    heading.textContent = tab.title
-    panel.append(heading, ...renderBlocks(tab.body, topics, sectionId))
+    heading.innerHTML = tab.title
+    panel.append(heading, ...renderBlocks(tab.content, infoTopics, sectionId))
 
-    // Links inside the copy name a topic or a tab: <a data-help-link="topicOrTab">.
+    // Links inside the copy name an info topic key or a tab id: <a data-help-link="key">.
     for (const link of panel.querySelectorAll<HTMLAnchorElement>('a[data-help-link]')) {
       const to = resolve(link.dataset.helpLink!)
-      if (to && getHref) link.href = getHref(...to)
+      if (to && helpUrl) link.href = helpUrl(to.tab, to.section)
     }
     panel.addEventListener('click', (event) => {
       const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-help-link]')
       const to = link && resolve(link.dataset.helpLink!)
       if (!to || !isPlainClick(event)) return
       event.preventDefault()
-      go(page, ...to)
+      go(page, to.tab, to.section)
     })
 
     page.replaceChildren(nav, panel)
@@ -177,7 +223,7 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
   const renderPage = (page: HTMLElement) => {
     const tab = tabs.find(({ id }) => id === page.dataset.helpPage) ?? tabs[0]
     if (!tab) return
-    const target = page.dataset.helpTarget ?? ''
+    const target = page.dataset.helpSection ?? ''
     const last = rendered.get(page)
     if (last?.tab === tab.id && last.target === target) return
 
@@ -187,8 +233,8 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     if (section instanceof HTMLDetailsElement) section.open = true
   }
 
-  const open = (topic?: Id) => {
-    const to = topic && resolve(topic)
+  const openPanel = (infoTopic?: string) => {
+    const to = infoTopic ? resolve(infoTopic) : null
     if (!dialog) {
       dialog = document.createElement('dialog')
       dialog.className = 'help-panel'
@@ -202,13 +248,15 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
       document.body.append(dialog)
     }
     const page = dialog.lastElementChild as HTMLElement
-    page.dataset.helpPage = to?.[0] ?? ''
-    page.dataset.helpTarget = to?.[1] ?? ''
+    page.dataset.helpPage = to?.tab ?? ''
+    page.dataset.helpSection = to?.section ?? ''
     if (!dialog.open) dialog.showModal()
     renderPage(page)
   }
 
-  // --- Tip popover, shared by every tip and tour step, so two never overlap ---
+  // ==========================================================================
+  // Tip popover: one, shared by every tip and tour step, so two never overlap
+  // ==========================================================================
 
   let popover: HTMLElement | undefined
   let isOpen = false
@@ -249,7 +297,7 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
   /** Fills the popover, shows it beside a rect, and moves focus into it. */
   const show = (
     content: { title: string; summary: string },
-    more: Id | undefined,
+    more: string | undefined,
     tipButton: HTMLElement | undefined,
     place: () => void,
     step?: { index: number; count: number },
@@ -268,23 +316,23 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     const title = document.createElement('h3')
     title.className = 'title'
     title.id = titleId
-    title.textContent = content.title
+    title.innerHTML = content.title
     const summary = document.createElement('div')
     summary.className = 'summary'
     summary.innerHTML = content.summary
     const parts: Node[] = [title, summary]
 
     if (more && resolve(more)) {
-      const url = href(more)
+      const url = urlFor(more)
       const link = document.createElement(url ? 'a' : 'button')
       if (url) link.setAttribute('href', url)
       link.className = 'more'
-      link.textContent = labels.more
+      link.innerHTML = labels.more
       link.onclick = (event) => {
         tour.stop()
         hide()
         if (!url) {
-          open(more)
+          openPanel(more)
           return
         }
         // A plain click goes through the app's router. Any other click lets the browser follow the link.
@@ -324,13 +372,17 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     popover.focus({ preventScroll: true })
   }
 
-  const toggleTip = (id: Id, tipButton: HTMLElement) => {
+  const toggleTip = (id: string, tipButton: HTMLElement) => {
     if (isOpen && owner === tipButton) {
       hide()
       return
     }
-    show(topics[id], id, tipButton, () => placeBox(popover!, tipButton.getBoundingClientRect(), 'below'))
+    show(infoTopics[id], id, tipButton, () => placeBox(popover!, tipButton.getBoundingClientRect(), 'below'))
   }
+
+  // ==========================================================================
+  // Tour: shows each step in the popover
+  // ==========================================================================
 
   // Where focus goes back to when the tour ends, e.g. the button that started it.
   let focusBefore: HTMLElement | null = null
@@ -344,13 +396,19 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
       return
     }
     const step = state.steps[state.index]
-    const content = step.topic ? topics[step.topic] : step.card!
-    const tipButton = step.anchor?.querySelector<HTMLElement>('.help-tip') ?? undefined
-    const rect = step.place === 'tip' ? step.anchor!.getBoundingClientRect() : state.rect
-    // `below` clears the lit area's padding.
+    const content = step.infoTip ? infoTopics[step.infoTip] : step.card!
+    const tipButton = step.tipElement?.querySelector<HTMLElement>('.help-tip') ?? undefined
+    const rect = step.popover === 'at-tip' ? step.tipElement!.getBoundingClientRect() : state.rect
+    // The larger gap clears the spotlight's padding.
     const place = () =>
-      placeBox(popover!, rect, step.place === 'center' ? 'center' : 'below', step.place === 'below' ? 12 : 4)
-    show(content, step.topic ?? step.card?.more, tipButton, place, { index: state.index, count: state.steps.length })
+      placeBox(
+        popover!,
+        rect,
+        step.popover === 'center' ? 'center' : 'below',
+        step.popover === 'below-spotlight' ? 12 : 4,
+        step.offset,
+      )
+    show(content, step.infoTip ?? step.card?.moreInHelp, tipButton, place, { index: state.index, count: state.steps.length })
   })
 
   // The overlay mounts on the first start, so creating help at import time never touches the DOM.
@@ -365,25 +423,26 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     if (tour.getState()) focusBefore ??= active
   }
 
-  // --- Markers ---
+  // ==========================================================================
+  // Markers and attach: fill data-help-* elements as they appear
+  // ==========================================================================
 
-  /** Adds the (i) button to an empty tip marker and records the marker as the topic's anchor. */
+  /** Adds the (i) button to an empty tip marker and records the marker in `infoTips`. */
   const fillTip = (marker: HTMLElement) => {
     const id = marker.dataset.helpTip!
-    if (!isTopic(id) || marker.childElementCount) return
-    const tip = button('help-tip', '', (event) => {
+    if (!isInfoTopic(id) || marker.childElementCount) return
+    const tip = button('help-tip', ICON, (event) => {
       stopEvent(event)
       toggleTip(id, tip)
     })
-    tip.innerHTML = ICON
-    tip.setAttribute('aria-label', `About ${topics[id].title}`)
+    tip.setAttribute('aria-label', `About ${plainText(infoTopics[id].title)}`)
     tip.setAttribute('aria-haspopup', 'dialog')
     tip.setAttribute('aria-expanded', 'false')
     // Keeps the tip's events from reaching a control it sits in, such as a sortable table header.
     tip.addEventListener('mousedown', stopEvent)
     tip.addEventListener('keydown', stopEvent)
     marker.append(tip)
-    anchors.register(id, marker)
+    infoTips.set(id, marker)
   }
 
   const handle = (element: HTMLElement) => {
@@ -416,7 +475,7 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-help-page', 'data-help-target'],
+      attributeFilter: ['data-help-page', 'data-help-section'],
     })
     return () => {
       observer.disconnect()
@@ -425,5 +484,5 @@ export const createHelp = <Id extends string>(options: HelpOptions<Id>): Help<Id
     }
   }
 
-  return { topics, anchors, tour: { ...tour, start: startTour }, attach, href, open, renderPage }
+  return { infoTopics, infoTips, tour: { ...tour, start: startTour }, attach, urlFor, openPanel, renderPage }
 }

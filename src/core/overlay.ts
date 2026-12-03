@@ -1,6 +1,6 @@
 import type { Tour } from './tour'
 
-// Padding between the lit area and the edge of the cutout, in px.
+// Padding between the spotlight and the edge of the cutout, in px.
 const PAD = 6
 
 /**
@@ -8,16 +8,16 @@ const PAD = 6
  * or pressing Esc ends the tour. The look comes from CSS variables; see theme.css.
  * Returns a function that removes the overlay.
  */
-export const mountTourOverlay = <Id extends string, Topic>(tour: Tour<Id, Topic>): (() => void) => {
+export const mountTourOverlay = (tour: Tour): (() => void) => {
   const overlay = document.createElement('div')
   overlay.className = 'help-tour-overlay'
   overlay.style.cssText = 'position:fixed;inset:0;z-index:var(--help-tour-z,1299)'
-  const spot = document.createElement('div')
-  spot.className = 'help-tour-spot'
-  // The spot stays clear. Its huge shadow dims the rest of the page.
-  spot.style.cssText =
+  const spotlight = document.createElement('div')
+  spotlight.className = 'help-tour-spotlight'
+  // The spotlight stays clear. Its huge shadow dims the rest of the page.
+  spotlight.style.cssText =
     'position:absolute;border-radius:var(--help-tour-radius,8px);box-shadow:0 0 0 100vmax var(--help-tour-dim,rgb(0 0 0 / 55%))'
-  overlay.append(spot)
+  overlay.append(spotlight)
   overlay.addEventListener('click', tour.stop)
 
   const onKey = (event: KeyboardEvent) => {
@@ -35,7 +35,7 @@ export const mountTourOverlay = <Id extends string, Topic>(tour: Tour<Id, Topic>
       return
     }
     const { rect } = state
-    Object.assign(spot.style, {
+    Object.assign(spotlight.style, {
       top: `${rect.top - PAD}px`,
       left: `${rect.left - PAD}px`,
       width: `${rect.width + PAD * 2}px`,

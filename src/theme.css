@@ -121,7 +121,7 @@
   }
 
   /* The lit area glides from step to step. */
-  .help-tour-spot {
+  .help-tour-spotlight {
     transition:
       top 200ms ease,
       left 200ms ease,
@@ -204,7 +204,7 @@
 
   .help-section,
   .help-question,
-  .help-step {
+  .help-instruction {
     scroll-margin-block-start: 1rem;
     margin-block-start: 1rem;
     border: 1px solid var(--help-tour-line);
@@ -226,7 +226,7 @@
     }
   }
 
-  .help-group {
+  .help-heading {
     margin: 2rem 0 0;
     padding-block-end: 0.5rem;
     border-block-end: 1px solid var(--help-tour-line);
@@ -256,7 +256,7 @@
     background: color-mix(in srgb, var(--help-tour-accent) 6%, var(--help-tour-surface));
   }
 
-  .help-terms {
+  .help-glossary {
     display: grid;
     grid-template-columns: minmax(9rem, max-content) minmax(0, 1fr);
     column-gap: 1.25rem;
@@ -288,20 +288,20 @@
     }
   }
 
-  .help-steps {
+  .help-instructions {
     margin: 1.25rem 0 0;
     padding: 0;
     list-style: none;
-    counter-reset: help-step;
+    counter-reset: help-instruction;
   }
 
-  .help-step {
+  .help-instruction {
     position: relative;
     padding: 1rem 1.25rem 1rem 3.75rem;
-    counter-increment: help-step;
+    counter-increment: help-instruction;
 
     &::before {
-      content: counter(help-step);
+      content: counter(help-instruction);
       position: absolute;
       inset: 1rem auto auto 1.25rem;
       display: grid;
